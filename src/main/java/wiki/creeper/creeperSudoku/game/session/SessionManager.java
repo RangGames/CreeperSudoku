@@ -14,6 +14,8 @@ import wiki.creeper.creeperSudoku.domain.constraint.ConstraintResult;
 import wiki.creeper.creeperSudoku.domain.engine.SudokuEngine;
 import wiki.creeper.creeperSudoku.domain.generator.SudokuGenerator;
 import wiki.creeper.creeperSudoku.domain.generator.SudokuGenerator.GeneratedPuzzle;
+import wiki.creeper.creeperSudoku.persistence.model.PuzzleRecord;
+import wiki.creeper.creeperSudoku.persistence.repo.PuzzleRepo;
 import wiki.creeper.creeperSudoku.domain.hint.Hint;
 import wiki.creeper.creeperSudoku.domain.hint.SudokuSolver;
 import wiki.creeper.creeperSudoku.domain.scoring.Difficulty;
@@ -32,21 +34,24 @@ public class SessionManager {
     private final SudokuSolver solver;
     private final SudokuEventHub events;
     private final ScoreCalculator scoreCalculator;
+    private final PuzzleRepo puzzleRepo;
     private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
     private final Map<UUID, UUID> playerIndex = new ConcurrentHashMap<>();
 
     public SessionManager(SudokuEngine engine, SudokuGenerator generator, SudokuSolver solver,
-                          SudokuEventHub events, ScoreCalculator scoreCalculator) {
+                          SudokuEventHub events, ScoreCalculator scoreCalculator, PuzzleRepo puzzleRepo) {
         this.engine = engine;
         this.generator = generator;
         this.solver = solver;
         this.events = events;
         this.scoreCalculator = scoreCalculator;
+        this.puzzleRepo = puzzleRepo;
     }
 
     public Session create(SessionMode mode, Difficulty difficulty) {
         GeneratedPuzzle puzzle = generator.generate(difficulty);
         UUID id = UUID.randomUUID();
+        persistPuzzle(puzzle, difficulty);
         Session session = new Session(id, mode, puzzle);
         sessions.put(id, session);
         return session;
@@ -54,6 +59,13 @@ public class SessionManager {
 
     public Session create(SessionMode mode) {
         return create(mode, Difficulty.EASY);
+    }
+
+    public Session createFromRecord(SessionMode mode, PuzzleRecord record) {
+        GeneratedPuzzle generated = generator.fromRecord(record);
+        Session session = new Session(UUID.randomUUID(), mode, generated);
+        sessions.put(session.id(), session);
+        return session;
     }
 
     public Optional<Session> session(UUID id) {
@@ -117,7 +129,9 @@ public class SessionManager {
                         session.errors(),
                         session.hintsUsed(),
                         score,
-                        Instant.now()
+                        Instant.now(),
+                        session.puzzleUuid(),
+                        session.difficulty()
                 ));
             }
         } else if (!success) {
@@ -165,5 +179,29 @@ public class SessionManager {
 
     public SudokuEngine engine() {
         return engine;
+    }
+
+    private void persistPuzzle(GeneratedPuzzle puzzle, Difficulty difficulty) {
+        try {
+            PuzzleRecord record = new PuzzleRecord(UUID.fromString(puzzle.puzzleId()),
+                    "classic",
+                    puzzle.boardState().size(),
+                    serializeBoard(puzzle.boardState()),
+                    "{}",
+                    difficulty,
+                    0,
+                    Instant.now());
+            puzzleRepo.save(record);
+        } catch (Exception ignored) {
+            // persistence best-effort to avoid gameplay disruption
+        }
+    }
+
+    private String serializeBoard(BoardState board) {
+        StringBuilder builder = new StringBuilder(board.cellCount());
+        for (int i = 0; i < board.cellCount(); i++) {
+            builder.append(board.getValue(i));
+        }
+        return builder.toString();
     }
 }

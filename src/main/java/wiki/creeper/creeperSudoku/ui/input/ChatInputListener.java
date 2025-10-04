@@ -1,13 +1,13 @@
 package wiki.creeper.creeperSudoku.ui.input;
 
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import wiki.creeper.creeperSudoku.CreeperSudoku;
+import wiki.creeper.creeperSudoku.config.MessageService;
 import wiki.creeper.creeperSudoku.domain.board.Move;
 import wiki.creeper.creeperSudoku.domain.constraint.ConstraintResult;
 import wiki.creeper.creeperSudoku.game.session.Session;
@@ -22,14 +22,16 @@ public class ChatInputListener implements Listener {
     private final InputParser parser;
     private final MapRendererService mapRendererService;
     private final HudService hudService;
+    private final MessageService messageService;
 
     public ChatInputListener(CreeperSudoku plugin, SessionManager sessionManager, InputParser parser,
-                             MapRendererService mapRendererService, HudService hudService) {
+                             MapRendererService mapRendererService, HudService hudService, MessageService messageService) {
         this.plugin = plugin;
         this.sessionManager = sessionManager;
         this.parser = parser;
         this.mapRendererService = mapRendererService;
         this.hudService = hudService;
+        this.messageService = messageService;
     }
 
     @EventHandler(priority = EventPriority.HIGH)
@@ -43,14 +45,14 @@ public class ChatInputListener implements Listener {
             Bukkit.getScheduler().runTask(plugin, () -> {
                 sessionManager.sessionByPlayer(player).ifPresentOrElse(session -> {
                     handleMove(player, session, result);
-                }, () -> player.sendMessage(ChatColor.RED + "No active Sudoku session."));
+                }, () -> messageService.send(player, "messages.session.no_active"));
             });
         });
     }
 
     private void handleMove(Player player, Session session, InputParser.ParseResult parseResult) {
         if (parseResult.row() >= session.boardState().size() || parseResult.column() >= session.boardState().size()) {
-            player.sendMessage(ChatColor.RED + "Input outside of board range.");
+            messageService.send(player, "messages.session.input.invalid", "OUT_OF_RANGE");
             return;
         }
         int index = parseResult.toIndex(session.boardState().size());
@@ -59,11 +61,11 @@ public class ChatInputListener implements Listener {
         if (result.success()) {
             mapRendererService.redrawBoard(session);
             hudService.update(player, session);
-            player.sendMessage(ChatColor.GREEN + "Placed " + parseResult.value() + " at "
-                    + (char) ('A' + parseResult.column()) + (parseResult.row() + 1));
+            messageService.send(player, "messages.session.input.place",
+                    (char) ('A' + parseResult.column()), parseResult.row() + 1, parseResult.value());
         } else {
             String reason = result.violations().isEmpty() ? "INVALID" : result.violations().get(0).reason();
-            player.sendMessage(ChatColor.RED + "Move rejected: " + reason);
+            messageService.send(player, "messages.session.input.invalid", reason);
         }
     }
 }

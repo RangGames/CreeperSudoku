@@ -5,14 +5,18 @@ import wiki.creeper.creeperSudoku.config.ConfigService;
 
 public class ScoreCalculator {
 
-    private final ConfigService configService;
+    private final ConfigService.ScoringSettings scoringSettings;
 
     public ScoreCalculator(ConfigService configService) {
-        this.configService = configService;
+        this(configService.settings().scoring());
+    }
+
+    public ScoreCalculator(ConfigService.ScoringSettings scoringSettings) {
+        this.scoringSettings = scoringSettings;
     }
 
     public int calculate(Difficulty difficulty, long timeMs, int errors, int hints) {
-        ConfigService.ScoringSettings scoring = configService.settings().scoring();
+        ConfigService.ScoringSettings scoring = this.scoringSettings;
         int base = scoring.baseScores().getOrDefault(difficulty.name().toLowerCase(Locale.ROOT), 500);
         long timeRef = scoring.timeReferenceMs();
         long step = Math.max(1L, scoring.timeStepMs());

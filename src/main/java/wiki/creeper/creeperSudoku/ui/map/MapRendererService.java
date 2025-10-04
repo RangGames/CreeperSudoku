@@ -15,19 +15,21 @@ import wiki.creeper.creeperSudoku.game.session.Session;
 public class MapRendererService {
 
     private final CreeperSudoku plugin;
+    private final MessageService messageService;
     private final Map<UUID, MapView> sessionViews = new ConcurrentHashMap<>();
     private final Map<Integer, SudokuMapRenderer> renderers = new ConcurrentHashMap<>();
 
-    public MapRendererService(CreeperSudoku plugin) {
+    public MapRendererService(CreeperSudoku plugin, MessageService messageService) {
         this.plugin = plugin;
+        this.messageService = messageService;
     }
 
     public MapView ensureBoardView(Session session) {
         return sessionViews.computeIfAbsent(session.id(), id -> {
             if (plugin.getServer().getWorlds().isEmpty()) {
-            throw new IllegalStateException("No loaded worlds for map creation");
-        }
-        MapView mapView = Bukkit.createMap(plugin.getServer().getWorlds().get(0));
+                throw new IllegalStateException(messageService.message("messages.error.no_world"));
+            }
+            MapView mapView = Bukkit.createMap(plugin.getServer().getWorlds().get(0));
             mapView.getRenderers().forEach(mapView::removeRenderer);
             SudokuMapRenderer renderer = new SudokuMapRenderer(session.boardState());
             mapView.addRenderer(renderer);

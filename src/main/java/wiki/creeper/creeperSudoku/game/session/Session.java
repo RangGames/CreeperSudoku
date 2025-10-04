@@ -81,6 +81,10 @@ public class Session {
         return puzzle.puzzleId();
     }
 
+    public UUID puzzleUuid() {
+        return UUID.fromString(puzzle.puzzleId());
+    }
+
     public void addPlayer(Player player) {
         players.add(player.getUniqueId());
     }
