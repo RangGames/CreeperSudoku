@@ -77,6 +77,10 @@ public class SessionManager {
         return sessionId == null ? Optional.empty() : session(sessionId);
     }
 
+    public boolean toggleNoteMode(Session session, Player player) {
+        return session.toggleNoteMode(player.getUniqueId());
+    }
+
     public void join(Session session, Player player) {
         boolean wasWaiting = session.status() == SessionStatus.WAITING;
         session.addPlayer(player);

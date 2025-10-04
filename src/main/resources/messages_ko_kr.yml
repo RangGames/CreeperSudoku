@@ -22,4 +22,7 @@ messages:
   admin.reload: "설정을 다시 불러왔습니다. 일부 변경사항은 재시작 후 적용될 수 있습니다."
   admin.generate: "{0}개의 퍼즐을 생성했습니다."
   admin.permission: "이 명령을 사용할 권한이 없습니다."
-
+  session.note.enabled: "메모 모드가 활성화되었습니다."
+  session.note.disabled: "메모 모드가 비활성화되었습니다."
+  session.input.clear: "{0}{1} 위치의 값을 지웠습니다."
+  session.input.note: "메모 모드: {0}{1} 칸에 {2} 표시"

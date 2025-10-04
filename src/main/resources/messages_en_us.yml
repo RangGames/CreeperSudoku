@@ -22,4 +22,7 @@ messages:
   admin.reload: "Reloaded configuration. Some changes may require restart."
   admin.generate: "Generated {0} puzzles."
   admin.permission: "You do not have permission for that."
-
+  session.note.enabled: "Note mode enabled."
+  session.note.disabled: "Note mode disabled."
+  session.input.clear: "Cleared the value at {0}{1}."
+  session.input.note: "Note mode: marked {2} at {0}{1}."

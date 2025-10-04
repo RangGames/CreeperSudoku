@@ -4,6 +4,8 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -19,6 +21,7 @@ public class Session {
     private final SudokuGenerator.GeneratedPuzzle puzzle;
     private final BoardState boardState;
     private final Set<UUID> players = new HashSet<>();
+    private final Map<UUID, Boolean> noteModes = new ConcurrentHashMap<>();
     private final Deque<SessionMove> undoStack = new ArrayDeque<>();
     private final Deque<SessionMove> redoStack = new ArrayDeque<>();
     private SessionStatus status;
@@ -90,7 +93,9 @@ public class Session {
     }
 
     public void removePlayer(Player player) {
-        players.remove(player.getUniqueId());
+        UUID playerId = player.getUniqueId();
+        players.remove(playerId);
+        noteModes.remove(playerId);
     }
 
     public Set<UUID> players() {
@@ -134,5 +139,15 @@ public class Session {
 
     public void incrementErrors() {
         errors++;
+    }
+
+    public boolean toggleNoteMode(UUID playerId) {
+        boolean enabled = !noteModes.getOrDefault(playerId, false);
+        noteModes.put(playerId, enabled);
+        return enabled;
+    }
+
+    public boolean noteMode(UUID playerId) {
+        return noteModes.getOrDefault(playerId, false);
     }
 }

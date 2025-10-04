@@ -56,13 +56,22 @@ public class ChatInputListener implements Listener {
             return;
         }
         int index = parseResult.toIndex(session.boardState().size());
-        Move move = new Move(index, parseResult.value(), false);
+        boolean noteMode = session.noteMode(player.getUniqueId());
+        Move move = new Move(index, parseResult.value(), noteMode);
         ConstraintResult result = sessionManager.handleMove(session, player, move);
         if (result.success()) {
             mapRendererService.redrawBoard(session);
             hudService.update(player, session);
-            messageService.send(player, "messages.session.input.place",
-                    (char) ('A' + parseResult.column()), parseResult.row() + 1, parseResult.value());
+            if (noteMode) {
+                messageService.send(player, "messages.session.input.note",
+                        (char) ('A' + parseResult.column()), parseResult.row() + 1, parseResult.value());
+            } else if (parseResult.value() == 0) {
+                messageService.send(player, "messages.session.input.clear",
+                        (char) ('A' + parseResult.column()), parseResult.row() + 1);
+            } else {
+                messageService.send(player, "messages.session.input.place",
+                        (char) ('A' + parseResult.column()), parseResult.row() + 1, parseResult.value());
+            }
         } else {
             String reason = result.violations().isEmpty() ? "INVALID" : result.violations().get(0).reason();
             messageService.send(player, "messages.session.input.invalid", reason);

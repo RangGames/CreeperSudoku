@@ -121,6 +121,10 @@ public class SudokuCommand implements CommandExecutor, TabCompleter {
                 chatUI.sendNumberPad(player);
                 messageService.send(player, "messages.command.gui.open");
             }, () -> messageService.send(player, "messages.session.no_active"));
+            case "note" -> sessionManager.sessionByPlayer(player).ifPresentOrElse(session -> {
+                boolean enabled = sessionManager.toggleNoteMode(session, player);
+                messageService.send(player, enabled ? "messages.session.note.enabled" : "messages.session.note.disabled");
+            }, () -> messageService.send(player, "messages.session.no_active"));
             case "admin" -> handleAdmin(sender, args);
             default -> messageService.send(player, "messages.command.unknown");
         }
@@ -232,7 +236,7 @@ public class SudokuCommand implements CommandExecutor, TabCompleter {
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
-            return Arrays.asList("start", "daily", "rank", "leave", "undo", "redo", "hint", "gui", "admin");
+            return Arrays.asList("start", "daily", "rank", "leave", "undo", "redo", "hint", "gui", "note", "admin");
         }
         if (args.length == 2) {
             return switch (args[0].toLowerCase(Locale.ROOT)) {
