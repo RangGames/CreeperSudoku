@@ -1,12 +1,11 @@
 package wiki.creeper.creeperSudoku.ui.map;
 
-import java.util.Objects;
 import org.bukkit.entity.Player;
 import org.bukkit.map.MapCanvas;
 import org.bukkit.map.MapPalette;
 import org.bukkit.map.MapRenderer;
 import org.bukkit.map.MapView;
-import wiki.creeper.creeperSudoku.domain.board.BoardState;
+import wiki.creeper.creeperSudoku.game.session.Session;
 
 public class SudokuMapRenderer extends MapRenderer {
 
@@ -15,27 +14,22 @@ public class SudokuMapRenderer extends MapRenderer {
     private static final int THIN = 1;
     private static final int THICK = 2;
 
-    private final BoardState boardState;
-    private volatile boolean dirty = true;
+    private final Session session;
 
-    public SudokuMapRenderer(BoardState boardState) {
+    public SudokuMapRenderer(Session session) {
         super(true);
-        this.boardState = Objects.requireNonNull(boardState);
+        this.session = session;
     }
 
     @Override
-    public void render(MapView mapView, MapCanvas mapCanvas, Player player) {
-        if (!dirty) {
-            return;
-        }
-        dirty = false;
-        drawBackground(mapCanvas);
-        drawGrid(mapCanvas);
-        drawCells(mapCanvas);
+    public void render(MapView mapView, MapCanvas canvas, Player player) {
+        drawBackground(canvas);
+        drawGrid(canvas);
+        drawCells(canvas, player);
     }
 
     public void markDirty() {
-        this.dirty = true;
+        // retained for compatibility; full redraw occurs each render call
     }
 
     private void drawBackground(MapCanvas canvas) {
@@ -50,25 +44,33 @@ public class SudokuMapRenderer extends MapRenderer {
     private void drawGrid(MapCanvas canvas) {
         byte thinColor = MapPalette.matchColor(120, 120, 120);
         byte thickColor = MapPalette.matchColor(30, 30, 30);
-
-        for (int i = 0; i <= boardState.size(); i++) {
-            drawVerticalLine(canvas, lineOffset(i), isThick(i) ? thickColor : thinColor,
-                    isThick(i) ? THICK : THIN);
-            drawHorizontalLine(canvas, lineOffset(i), isThick(i) ? thickColor : thinColor,
-                    isThick(i) ? THICK : THIN);
+        int size = session.boardState().size();
+        for (int i = 0; i <= size; i++) {
+            byte color = isThick(i) ? thickColor : thinColor;
+            int thickness = isThick(i) ? THICK : THIN;
+            drawVerticalLine(canvas, lineOffset(i), color, thickness);
+            drawHorizontalLine(canvas, lineOffset(i), color, thickness);
         }
     }
 
-    private void drawCells(MapCanvas canvas) {
-        for (int row = 0; row < boardState.size(); row++) {
-            for (int col = 0; col < boardState.size(); col++) {
-                int index = boardState.index(row, col);
-                int value = boardState.getValue(index);
-                boolean given = boardState.isGiven(index);
+    private void drawCells(MapCanvas canvas, Player player) {
+        var board = session.boardState();
+        Integer selection = session.selection(player.getUniqueId()).orElse(null);
+        byte givenColor = MapPalette.matchColor(200, 200, 200);
+        byte entryColor = MapPalette.matchColor(220, 230, 255);
+        byte highlightColor = MapPalette.matchColor(255, 240, 180);
+        for (int row = 0; row < board.size(); row++) {
+            for (int col = 0; col < board.size(); col++) {
+                int index = board.index(row, col);
+                int value = board.getValue(index);
+                boolean given = board.isGiven(index);
+                boolean highlighted = selection != null && selection == index;
+                byte baseColor = highlighted ? highlightColor : (given ? givenColor : entryColor);
+                fillCell(canvas, row, col, baseColor);
                 if (value > 0) {
                     drawDigit(canvas, row, col, value, given);
                 } else {
-                    fillCell(canvas, row, col, MapPalette.matchColor(240, 240, 240));
+                    drawNotes(canvas, row, col, board.notes(index));
                 }
             }
         }
@@ -85,8 +87,6 @@ public class SudokuMapRenderer extends MapRenderer {
     }
 
     private void drawDigit(MapCanvas canvas, int row, int col, int value, boolean given) {
-        fillCell(canvas, row, col, given ? MapPalette.matchColor(200, 200, 200)
-                : MapPalette.matchColor(220, 230, 255));
         byte[][] glyph = Glyphs.digit(value);
         byte color = given ? MapPalette.matchColor(20, 20, 20) : MapPalette.matchColor(20, 60, 200);
         int offsetX = cellOffset(col) + (CELL_SIZE - glyph[0].length) / 2;
@@ -98,6 +98,32 @@ public class SudokuMapRenderer extends MapRenderer {
                 }
             }
         }
+    }
+
+    private void drawNotes(MapCanvas canvas, int row, int col, boolean[] notes) {
+        if (notes == null) {
+            return;
+        }
+        byte color = MapPalette.matchColor(80, 80, 80);
+        int startX = cellOffset(col) + 2;
+        int startY = cellOffset(row) + 2;
+        for (int value = 1; value < notes.length; value++) {
+            if (!notes[value]) {
+                continue;
+            }
+            int noteRow = (value - 1) / 3;
+            int noteCol = (value - 1) % 3;
+            int x = startX + noteCol * 4;
+            int y = startY + noteRow * 4;
+            stampPixel(canvas, x, y, color);
+        }
+    }
+
+    private void stampPixel(MapCanvas canvas, int x, int y, byte color) {
+        canvas.setPixel(clamp(x), clamp(y), color);
+        canvas.setPixel(clamp(x + 1), clamp(y), color);
+        canvas.setPixel(clamp(x), clamp(y + 1), color);
+        canvas.setPixel(clamp(x + 1), clamp(y + 1), color);
     }
 
     private int cellOffset(int cell) {

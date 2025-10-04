@@ -81,6 +81,10 @@ public class SessionManager {
         return session.toggleNoteMode(player.getUniqueId());
     }
 
+    public void select(Session session, Player player, int index) {
+        session.setSelection(player.getUniqueId(), index);
+    }
+
     public void join(Session session, Player player) {
         boolean wasWaiting = session.status() == SessionStatus.WAITING;
         session.addPlayer(player);
@@ -114,31 +118,42 @@ public class SessionManager {
     }
 
     public ConstraintResult handleMove(Session session, Player player, Move move) {
-        int previousValue = session.boardState().getValue(move.index());
-        ConstraintResult result = engine.applyMove(session.boardState(), move);
+        var board = session.boardState();
+        int previousValue = board.getValue(move.index());
+        boolean hadNote = move.noteMode() && move.value() >= 1 && move.value() <= board.symbols()
+                && board.hasNote(move.index(), move.value());
+
+        ConstraintResult result = engine.applyMove(board, move);
         boolean success = result.success();
-        if (success && !move.noteMode()) {
-            session.recordMove(new SessionMove(move.index(), previousValue, move.value(), false, 0));
-            if (engine.isComplete(session.boardState())) {
-                session.status(SessionStatus.COMPLETED);
-                long duration = session.startedAt()
-                        .map(start -> Duration.between(start, Instant.now()).toMillis())
-                        .orElse(0L);
-                int score = scoreCalculator.calculate(session.difficulty(), duration, session.errors(), session.hintsUsed());
-                events.completeBus().emit(new SudokuCompleteEvent(
-                        session.id(),
-                        session.mode(),
-                        List.copyOf(session.players()),
-                        duration,
-                        session.errors(),
-                        session.hintsUsed(),
-                        score,
-                        Instant.now(),
-                        session.puzzleUuid(),
-                        session.difficulty()
-                ));
+
+        if (success) {
+            session.setSelection(player.getUniqueId(), move.index());
+            if (move.noteMode()) {
+                boolean hasNote = board.hasNote(move.index(), move.value());
+                session.recordMove(new SessionMove(move.index(), hadNote ? 1 : 0, hasNote ? 1 : 0, true, move.value()));
+            } else {
+                session.recordMove(new SessionMove(move.index(), previousValue, move.value(), false, 0));
+                if (engine.isComplete(board)) {
+                    session.status(SessionStatus.COMPLETED);
+                    long duration = session.startedAt()
+                            .map(start -> Duration.between(start, Instant.now()).toMillis())
+                            .orElse(0L);
+                    int score = scoreCalculator.calculate(session.difficulty(), duration, session.errors(), session.hintsUsed());
+                    events.completeBus().emit(new SudokuCompleteEvent(
+                            session.id(),
+                            session.mode(),
+                            List.copyOf(session.players()),
+                            duration,
+                            session.errors(),
+                            session.hintsUsed(),
+                            score,
+                            Instant.now(),
+                            session.puzzleUuid(),
+                            session.difficulty()
+                    ));
+                }
             }
-        } else if (!success) {
+        } else {
             session.incrementErrors();
         }
         events.moveBus().emit(new SudokuMoveEvent(session.id(), player.getUniqueId(), move, success));
@@ -148,7 +163,11 @@ public class SessionManager {
     public Optional<SessionMove> undo(Session session) {
         Optional<SessionMove> snapshot = session.popUndo();
         snapshot.ifPresent(move -> {
-            session.boardState().setValue(move.index(), move.previousValue());
+            if (move.noteMode()) {
+                session.boardState().setNote(move.index(), move.noteValue(), move.previousValue() == 1);
+            } else {
+                session.boardState().setValue(move.index(), move.previousValue());
+            }
             session.pushRedo(move);
         });
         return snapshot;
@@ -157,7 +176,11 @@ public class SessionManager {
     public Optional<SessionMove> redo(Session session) {
         Optional<SessionMove> snapshot = session.popRedo();
         snapshot.ifPresent(move -> {
-            session.boardState().setValue(move.index(), move.newValue());
+            if (move.noteMode()) {
+                session.boardState().setNote(move.index(), move.noteValue(), move.newValue() == 1);
+            } else {
+                session.boardState().setValue(move.index(), move.newValue());
+            }
             session.recordMove(move, false);
         });
         return snapshot;

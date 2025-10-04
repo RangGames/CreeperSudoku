@@ -80,6 +80,20 @@ public class BoardState {
         return Arrays.copyOf(notes[index], notes[index].length);
     }
 
+    public boolean hasNote(int index, int value) {
+        if (value < 1 || value > symbols) {
+            return false;
+        }
+        return notes[index][value];
+    }
+
+    public void setNote(int index, int value, boolean state) {
+        if (value < 1 || value > symbols) {
+            throw new IllegalArgumentException("Value out of note range: " + value);
+        }
+        notes[index][value] = state;
+    }
+
     public void clearNotes(int index) {
         Arrays.fill(notes[index], false);
     }

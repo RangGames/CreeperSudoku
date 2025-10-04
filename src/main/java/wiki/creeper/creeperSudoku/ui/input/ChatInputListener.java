@@ -57,24 +57,32 @@ public class ChatInputListener implements Listener {
         }
         int index = parseResult.toIndex(session.boardState().size());
         boolean noteMode = session.noteMode(player.getUniqueId());
+        if (noteMode && parseResult.value() == 0) {
+            messageService.send(player, "messages.session.input.note_zero");
+            return;
+        }
         Move move = new Move(index, parseResult.value(), noteMode);
         ConstraintResult result = sessionManager.handleMove(session, player, move);
         if (result.success()) {
+            session.setSelection(player.getUniqueId(), index);
             mapRendererService.redrawBoard(session);
             hudService.update(player, session);
+            String coordinate = formatCoordinate(session, index);
             if (noteMode) {
-                messageService.send(player, "messages.session.input.note",
-                        (char) ('A' + parseResult.column()), parseResult.row() + 1, parseResult.value());
+                messageService.send(player, "messages.session.input.note", coordinate, parseResult.value());
             } else if (parseResult.value() == 0) {
-                messageService.send(player, "messages.session.input.clear",
-                        (char) ('A' + parseResult.column()), parseResult.row() + 1);
+                messageService.send(player, "messages.session.input.clear", coordinate);
             } else {
-                messageService.send(player, "messages.session.input.place",
-                        (char) ('A' + parseResult.column()), parseResult.row() + 1, parseResult.value());
+                messageService.send(player, "messages.session.input.place", coordinate, parseResult.value());
             }
         } else {
             String reason = result.violations().isEmpty() ? "INVALID" : result.violations().get(0).reason();
             messageService.send(player, "messages.session.input.invalid", reason);
         }
+    }
+    private String formatCoordinate(Session session, int index) {
+        int row = index / session.boardState().size();
+        int column = index % session.boardState().size();
+        return String.format("%c%d", 'A' + column, row + 1);
     }
 }

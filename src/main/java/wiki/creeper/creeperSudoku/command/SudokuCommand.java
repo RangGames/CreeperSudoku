@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
@@ -14,6 +15,7 @@ import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import wiki.creeper.creeperSudoku.CreeperSudoku;
 import wiki.creeper.creeperSudoku.config.MessageService;
+import wiki.creeper.creeperSudoku.domain.board.BoardState;
 import wiki.creeper.creeperSudoku.domain.generator.DailyPuzzleService;
 import wiki.creeper.creeperSudoku.domain.generator.SudokuGenerator;
 import wiki.creeper.creeperSudoku.domain.generator.SudokuGenerator.GeneratedPuzzle;
@@ -95,36 +97,80 @@ public class SudokuCommand implements CommandExecutor, TabCompleter {
                 messageService.send(player, "messages.session.leave");
             }
             case "undo" -> sessionManager.sessionByPlayer(player).ifPresentOrElse(session -> {
-                sessionManager.undo(session);
+                sessionManager.undo(session).ifPresent(move -> session.setSelection(player.getUniqueId(), move.index()));
                 mapRendererService.redrawBoard(session);
                 hudService.update(player, session);
                 messageService.send(player, "messages.session.undo");
             }, () -> messageService.send(player, "messages.session.no_active"));
             case "redo" -> sessionManager.sessionByPlayer(player).ifPresentOrElse(session -> {
-                sessionManager.redo(session);
+                sessionManager.redo(session).ifPresent(move -> session.setSelection(player.getUniqueId(), move.index()));
                 mapRendererService.redrawBoard(session);
                 hudService.update(player, session);
                 messageService.send(player, "messages.session.redo");
             }, () -> messageService.send(player, "messages.session.no_active"));
             case "hint" -> sessionManager.sessionByPlayer(player).ifPresentOrElse(session -> {
                 sessionManager.hint(session, player).ifPresentOrElse(hint -> {
+                            session.setSelection(player.getUniqueId(), hint.index());
                             hudService.update(player, session);
                             messageService.send(player, "messages.session.hint.result",
-                                    (char) ('A' + hint.index() % session.boardState().size()),
-                                    hint.index() / session.boardState().size() + 1,
+                                    formatCoordinate(session, hint.index()),
                                     hint.value());
                         },
                         () -> messageService.send(player, "messages.session.hint.none"));
+                mapRendererService.redrawBoard(session);
             }, () -> messageService.send(player, "messages.session.no_active"));
             case "gui" -> sessionManager.sessionByPlayer(player).ifPresentOrElse(session -> {
-                inventoryUI.openNumberPad(player, session.boardState());
+                if (args.length > 1) {
+                    Optional<Integer> coordinate = parseCoordinate(args[1], session);
+                    if (coordinate.isEmpty()) {
+                        messageService.send(player, "messages.session.select.invalid");
+                        return;
+                    }
+                    sessionManager.select(session, player, coordinate.get());
+                    mapRendererService.redrawBoard(session);
+                    messageService.send(player, "messages.session.select", formatCoordinate(coordinate.get(), session));
+                }
+                inventoryUI.openNumberPad(player, session, session.noteMode(player.getUniqueId()), session.selection(player.getUniqueId()));
                 chatUI.sendNumberPad(player);
                 messageService.send(player, "messages.command.gui.open");
             }, () -> messageService.send(player, "messages.session.no_active"));
             case "note" -> sessionManager.sessionByPlayer(player).ifPresentOrElse(session -> {
                 boolean enabled = sessionManager.toggleNoteMode(session, player);
+                mapRendererService.redrawBoard(session);
                 messageService.send(player, enabled ? "messages.session.note.enabled" : "messages.session.note.disabled");
             }, () -> messageService.send(player, "messages.session.no_active"));
+            case "select" -> sessionManager.sessionByPlayer(player).ifPresentOrElse(session -> {
+                if (args.length < 2) {
+                    messageService.send(player, "messages.session.select.invalid");
+                    return;
+                }
+                Optional<Integer> coordinate = parseCoordinate(args[1], session);
+                if (coordinate.isEmpty()) {
+                    messageService.send(player, "messages.session.select.invalid");
+                    return;
+                }
+                sessionManager.select(session, player, coordinate.get());
+                mapRendererService.redrawBoard(session);
+                messageService.send(player, "messages.session.select", formatCoordinate(coordinate.get(), session));
+            }, () -> messageService.send(player, "messages.session.no_active"));
+            case "versus" -> {
+                if (!player.hasPermission("sudoku.play.versus")) {
+                    messageService.send(player, "messages.admin.permission");
+                    break;
+                }
+                if (args.length < 2) {
+                    messageService.send(player, "messages.session.versus.usage");
+                    break;
+                }
+                Player opponent = Bukkit.getPlayerExact(args[1]);
+                if (opponent == null || opponent.equals(player)) {
+                    messageService.send(player, "messages.session.versus.target");
+                    break;
+                }
+                Difficulty difficulty = parseDifficulty(args.length > 2 ? args[2] : null);
+                startVersus(player, opponent, difficulty);
+                break;
+            }
             case "admin" -> handleAdmin(sender, args);
             default -> messageService.send(player, "messages.command.unknown");
         }
@@ -136,6 +182,7 @@ public class SudokuCommand implements CommandExecutor, TabCompleter {
         Session session = sessionManager.create(SessionMode.SOLO, difficulty);
         sessionManager.join(session, player);
         mapRendererService.giveBoardMap(session, player);
+        findFirstEmptyCell(session.boardState()).ifPresent(index -> sessionManager.select(session, player, index));
         mapRendererService.redrawBoard(session);
         hudService.update(player, session);
         messageService.send(player, "messages.session.start", difficulty.name().toLowerCase(Locale.ROOT));
@@ -147,9 +194,29 @@ public class SudokuCommand implements CommandExecutor, TabCompleter {
         Session session = sessionManager.createFromRecord(SessionMode.SOLO, record);
         sessionManager.join(session, player);
         mapRendererService.giveBoardMap(session, player);
+        findFirstEmptyCell(session.boardState()).ifPresent(index -> sessionManager.select(session, player, index));
         mapRendererService.redrawBoard(session);
         hudService.update(player, session);
         messageService.send(player, "messages.session.daily.start", difficulty.name().toLowerCase(Locale.ROOT));
+    }
+
+    private void startVersus(Player player, Player opponent, Difficulty difficulty) {
+        sessionManager.sessionByPlayer(player).ifPresent(sessionManager::leave);
+        sessionManager.sessionByPlayer(opponent).ifPresent(sessionManager::leave);
+        Session session = sessionManager.create(SessionMode.VERSUS, difficulty);
+        sessionManager.join(session, player);
+        sessionManager.join(session, opponent);
+        mapRendererService.giveBoardMap(session, player);
+        mapRendererService.giveBoardMap(session, opponent);
+        findFirstEmptyCell(session.boardState()).ifPresent(index -> {
+            sessionManager.select(session, player, index);
+            sessionManager.select(session, opponent, index);
+        });
+        mapRendererService.redrawBoard(session);
+        hudService.update(player, session);
+        hudService.update(opponent, session);
+        messageService.send(player, "messages.session.versus.start", opponent.getName(), difficulty.name().toLowerCase(Locale.ROOT));
+        messageService.send(opponent, "messages.session.versus.start", player.getName(), difficulty.name().toLowerCase(Locale.ROOT));
     }
 
     private void sendLeaderboard(Player player, String scopeRaw) {
@@ -164,7 +231,13 @@ public class SudokuCommand implements CommandExecutor, TabCompleter {
             messageService.send(player, "messages.leaderboard.none");
             return;
         }
-        messageService.send(player, "messages.leaderboard.header", scopeRaw, entries.size());
+        String label = switch (scopeRaw) {
+            case "daily" -> messageService.message("messages.leaderboard.label.daily");
+            case "weekly" -> messageService.message("messages.leaderboard.label.weekly");
+            case "season" -> messageService.message("messages.leaderboard.label.season");
+            default -> messageService.message("messages.leaderboard.label.global");
+        };
+        messageService.send(player, "messages.leaderboard.header", label, entries.size());
         entries.forEach(entry -> {
             OfflinePlayer offlinePlayer = Bukkit.getOfflinePlayer(entry.playerId());
             String name = offlinePlayer.getName() != null ? offlinePlayer.getName() : entry.playerId().toString();
@@ -222,6 +295,47 @@ public class SudokuCommand implements CommandExecutor, TabCompleter {
         }
     }
 
+    private Optional<Integer> parseCoordinate(String token, Session session) {
+        if (token == null || token.isBlank()) {
+            return Optional.empty();
+        }
+        token = token.trim().replace("-", "");
+        char letter = 0;
+        char digit = 0;
+        for (char ch : token.toCharArray()) {
+            if (Character.isLetter(ch) && letter == 0) {
+                letter = Character.toUpperCase(ch);
+            } else if (Character.isDigit(ch) && digit == 0) {
+                digit = ch;
+            }
+        }
+        if (letter < 'A' || digit < '1') {
+            return Optional.empty();
+        }
+        int column = letter - 'A';
+        int row = digit - '1';
+        BoardState board = session.boardState();
+        if (row < 0 || row >= board.size() || column < 0 || column >= board.size()) {
+            return Optional.empty();
+        }
+        return Optional.of(row * board.size() + column);
+    }
+
+    private String formatCoordinate(int index, Session session) {
+        int row = index / session.boardState().size();
+        int column = index % session.boardState().size();
+        return String.format("%c%d", 'A' + column, row + 1);
+    }
+
+    private Optional<Integer> findFirstEmptyCell(BoardState board) {
+        for (int i = 0; i < board.cellCount(); i++) {
+            if (board.getValue(i) == 0) {
+                return Optional.of(i);
+            }
+        }
+        return Optional.empty();
+    }
+
     private Difficulty parseDifficulty(String raw) {
         if (raw == null) {
             return Difficulty.EASY;
@@ -242,9 +356,16 @@ public class SudokuCommand implements CommandExecutor, TabCompleter {
             return switch (args[0].toLowerCase(Locale.ROOT)) {
                 case "start", "daily" -> Arrays.stream(Difficulty.values()).map(Enum::name).toList();
                 case "rank" -> List.of("global", "season", "weekly", "daily");
+                case "versus" -> Bukkit.getOnlinePlayers().stream()
+                        .filter(p -> !p.getName().equalsIgnoreCase(sender.getName()))
+                        .map(Player::getName)
+                        .toList();
                 case "admin" -> List.of("reload", "generate");
                 default -> List.of();
             };
+        }
+        if (args.length == 3 && "versus".equalsIgnoreCase(args[0])) {
+            return Arrays.stream(Difficulty.values()).map(Enum::name).toList();
         }
         if (args.length == 3 && "admin".equalsIgnoreCase(args[0]) && "generate".equalsIgnoreCase(args[1])) {
             return List.of("1", "5", "10");

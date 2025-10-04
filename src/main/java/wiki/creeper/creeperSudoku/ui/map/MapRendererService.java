@@ -10,6 +10,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.MapMeta;
 import org.bukkit.map.MapView;
 import wiki.creeper.creeperSudoku.CreeperSudoku;
+import wiki.creeper.creeperSudoku.config.MessageService;
 import wiki.creeper.creeperSudoku.game.session.Session;
 
 public class MapRendererService {
@@ -31,7 +32,7 @@ public class MapRendererService {
             }
             MapView mapView = Bukkit.createMap(plugin.getServer().getWorlds().get(0));
             mapView.getRenderers().forEach(mapView::removeRenderer);
-            SudokuMapRenderer renderer = new SudokuMapRenderer(session.boardState());
+            SudokuMapRenderer renderer = new SudokuMapRenderer(session);
             mapView.addRenderer(renderer);
             renderers.put(mapView.getId(), renderer);
             return mapView;

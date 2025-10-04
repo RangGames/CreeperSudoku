@@ -22,6 +22,7 @@ public class Session {
     private final BoardState boardState;
     private final Set<UUID> players = new HashSet<>();
     private final Map<UUID, Boolean> noteModes = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer> selections = new ConcurrentHashMap<>();
     private final Deque<SessionMove> undoStack = new ArrayDeque<>();
     private final Deque<SessionMove> redoStack = new ArrayDeque<>();
     private SessionStatus status;
@@ -96,6 +97,7 @@ public class Session {
         UUID playerId = player.getUniqueId();
         players.remove(playerId);
         noteModes.remove(playerId);
+        selections.remove(playerId);
     }
 
     public Set<UUID> players() {
@@ -149,5 +151,17 @@ public class Session {
 
     public boolean noteMode(UUID playerId) {
         return noteModes.getOrDefault(playerId, false);
+    }
+
+    public void setSelection(UUID playerId, int index) {
+        selections.put(playerId, index);
+    }
+
+    public void clearSelection(UUID playerId) {
+        selections.remove(playerId);
+    }
+
+    public Optional<Integer> selection(UUID playerId) {
+        return Optional.ofNullable(selections.get(playerId));
     }
 }
