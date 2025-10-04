@@ -1,0 +1,74 @@
+database:
+  type: sqlite
+  mysql:
+    host: localhost
+    port: 3306
+    user: sudoku
+    pass: secret
+    database: sudoku
+
+render:
+  cellSize: 12
+  thin: 1
+  thick: 2
+  margin: 5
+  highlightRowCol: true
+  highlightBox: true
+  useBossBar: true
+  palette: default
+
+input:
+  chat:
+    enabled: true
+    requirePrefix: false
+    prefix: "#sd"
+  clickChat: true
+  inventoryGui: true
+
+puzzle:
+  preloadPerDifficulty: 10
+  generationThreads: 2
+  uniqueCheckMaxMs: 50
+
+difficulty:
+  buckets:
+    easy: { min: 0, max: 150 }
+    normal: { min: 151, max: 350 }
+    hard: { min: 351, max: 650 }
+    expert: { min: 651, max: 9999 }
+
+scoring:
+  base:
+    easy: 500
+    normal: 800
+    hard: 1200
+    expert: 1600
+  timeRefMs: 900000
+  timeStepMs: 1000
+  errorPenalty: 10
+  hintPenalty: 20
+
+leaderboard:
+  topN: 100
+  seasonLengthDays: 90
+
+modes:
+  versus:
+    mmr:
+      kFactor: 24
+      default: 1500
+
+variants:
+  enableHyper: true
+  enableJigsaw: true
+  enableKiller: true
+  enable16x16: true
+  mapMosaic16x16: true
+
+locale:
+  default: ko_kr
+  fallback: en_us
+
+logging:
+  enableDebug: false
+

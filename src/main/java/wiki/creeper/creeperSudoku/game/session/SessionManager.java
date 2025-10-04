@@ -1,0 +1,169 @@
+package wiki.creeper.creeperSudoku.game.session;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import org.bukkit.entity.Player;
+import wiki.creeper.creeperSudoku.domain.board.Move;
+import wiki.creeper.creeperSudoku.domain.constraint.ConstraintResult;
+import wiki.creeper.creeperSudoku.domain.engine.SudokuEngine;
+import wiki.creeper.creeperSudoku.domain.generator.SudokuGenerator;
+import wiki.creeper.creeperSudoku.domain.generator.SudokuGenerator.GeneratedPuzzle;
+import wiki.creeper.creeperSudoku.domain.hint.Hint;
+import wiki.creeper.creeperSudoku.domain.hint.SudokuSolver;
+import wiki.creeper.creeperSudoku.domain.scoring.Difficulty;
+import wiki.creeper.creeperSudoku.domain.scoring.ScoreCalculator;
+import wiki.creeper.creeperSudoku.game.event.SudokuAbortEvent;
+import wiki.creeper.creeperSudoku.game.event.SudokuCompleteEvent;
+import wiki.creeper.creeperSudoku.game.event.SudokuEventHub;
+import wiki.creeper.creeperSudoku.game.event.SudokuHintEvent;
+import wiki.creeper.creeperSudoku.game.event.SudokuMoveEvent;
+import wiki.creeper.creeperSudoku.game.event.SudokuStartEvent;
+
+public class SessionManager {
+
+    private final SudokuEngine engine;
+    private final SudokuGenerator generator;
+    private final SudokuSolver solver;
+    private final SudokuEventHub events;
+    private final ScoreCalculator scoreCalculator;
+    private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
+    private final Map<UUID, UUID> playerIndex = new ConcurrentHashMap<>();
+
+    public SessionManager(SudokuEngine engine, SudokuGenerator generator, SudokuSolver solver,
+                          SudokuEventHub events, ScoreCalculator scoreCalculator) {
+        this.engine = engine;
+        this.generator = generator;
+        this.solver = solver;
+        this.events = events;
+        this.scoreCalculator = scoreCalculator;
+    }
+
+    public Session create(SessionMode mode, Difficulty difficulty) {
+        GeneratedPuzzle puzzle = generator.generate(difficulty);
+        UUID id = UUID.randomUUID();
+        Session session = new Session(id, mode, puzzle);
+        sessions.put(id, session);
+        return session;
+    }
+
+    public Session create(SessionMode mode) {
+        return create(mode, Difficulty.EASY);
+    }
+
+    public Optional<Session> session(UUID id) {
+        return Optional.ofNullable(sessions.get(id));
+    }
+
+    public Optional<Session> sessionByPlayer(Player player) {
+        UUID sessionId = playerIndex.get(player.getUniqueId());
+        return sessionId == null ? Optional.empty() : session(sessionId);
+    }
+
+    public void join(Session session, Player player) {
+        boolean wasWaiting = session.status() == SessionStatus.WAITING;
+        session.addPlayer(player);
+        playerIndex.put(player.getUniqueId(), session.id());
+        if (wasWaiting) {
+            session.status(SessionStatus.RUNNING);
+            events.startBus().emit(new SudokuStartEvent(
+                    session.id(),
+                    session.mode(),
+                    session.difficulty(),
+                    List.copyOf(session.players()),
+                    session.puzzleId()
+            ));
+        }
+    }
+
+    public void leave(Player player) {
+        UUID sessionId = playerIndex.remove(player.getUniqueId());
+        if (sessionId == null) {
+            return;
+        }
+        Session session = sessions.get(sessionId);
+        if (session != null) {
+            session.removePlayer(player);
+            if (session.players().isEmpty()) {
+                session.status(SessionStatus.ABORTED);
+                sessions.remove(sessionId);
+                events.abortBus().emit(new SudokuAbortEvent(sessionId, session.status(), "ALL_PLAYERS_LEFT"));
+            }
+        }
+    }
+
+    public ConstraintResult handleMove(Session session, Player player, Move move) {
+        int previousValue = session.boardState().getValue(move.index());
+        ConstraintResult result = engine.applyMove(session.boardState(), move);
+        boolean success = result.success();
+        if (success && !move.noteMode()) {
+            session.recordMove(new SessionMove(move.index(), previousValue, move.value(), false, 0));
+            if (engine.isComplete(session.boardState())) {
+                session.status(SessionStatus.COMPLETED);
+                long duration = session.startedAt()
+                        .map(start -> Duration.between(start, Instant.now()).toMillis())
+                        .orElse(0L);
+                int score = scoreCalculator.calculate(session.difficulty(), duration, session.errors(), session.hintsUsed());
+                events.completeBus().emit(new SudokuCompleteEvent(
+                        session.id(),
+                        session.mode(),
+                        List.copyOf(session.players()),
+                        duration,
+                        session.errors(),
+                        session.hintsUsed(),
+                        score,
+                        Instant.now()
+                ));
+            }
+        } else if (!success) {
+            session.incrementErrors();
+        }
+        events.moveBus().emit(new SudokuMoveEvent(session.id(), player.getUniqueId(), move, success));
+        return result;
+    }
+
+    public Optional<SessionMove> undo(Session session) {
+        Optional<SessionMove> snapshot = session.popUndo();
+        snapshot.ifPresent(move -> {
+            session.boardState().setValue(move.index(), move.previousValue());
+            session.pushRedo(move);
+        });
+        return snapshot;
+    }
+
+    public Optional<SessionMove> redo(Session session) {
+        Optional<SessionMove> snapshot = session.popRedo();
+        snapshot.ifPresent(move -> {
+            session.boardState().setValue(move.index(), move.newValue());
+            session.recordMove(move, false);
+        });
+        return snapshot;
+    }
+
+    public Optional<Hint> hint(Session session, Player player) {
+        Optional<Hint> hint = solver.nextHint(session.boardState());
+        hint.ifPresent(h -> {
+            session.incrementHints();
+            events.hintBus().emit(new SudokuHintEvent(session.id(), player.getUniqueId(), h));
+        });
+        return hint;
+    }
+
+    public void remove(Session session) {
+        sessions.remove(session.id());
+        playerIndex.entrySet().removeIf(entry -> entry.getValue().equals(session.id()));
+    }
+
+    public Collection<Session> all() {
+        return sessions.values();
+    }
+
+    public SudokuEngine engine() {
+        return engine;
+    }
+}

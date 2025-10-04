@@ -1,0 +1,36 @@
+name: CreeperSudoku
+version: '1.0.0-SNAPSHOT'
+main: wiki.creeper.creeperSudoku.CreeperSudoku
+api-version: '1.21'
+authors: [Creeper]
+commands:
+  sudoku:
+    description: Open the CreeperSudoku hub menu
+    usage: /sudoku
+    aliases: [sd]
+    permission: sudoku.play.base
+permissions:
+  sudoku.play.base:
+    default: true
+    description: Allow basic Sudoku gameplay access
+  sudoku.play.hint:
+    default: true
+    description: Allow requesting logic hints
+  sudoku.play.note:
+    default: true
+    description: Allow using note mode
+  sudoku.play.versus:
+    default: false
+    description: Allow accessing versus matchmaking
+  sudoku.admin.base:
+    default: op
+    description: Allow admin features of CreeperSudoku
+  sudoku.admin.reload:
+    default: op
+    description: Allow reloading CreeperSudoku configuration
+  sudoku.admin.generate:
+    default: op
+    description: Allow generating Sudoku puzzles on demand
+  sudoku.admin.import:
+    default: op
+    description: Allow importing Sudoku puzzles from files
