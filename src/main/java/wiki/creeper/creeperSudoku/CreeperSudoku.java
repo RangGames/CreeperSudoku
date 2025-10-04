@@ -33,6 +33,7 @@ import wiki.creeper.creeperSudoku.ui.hud.HudService;
 import wiki.creeper.creeperSudoku.ui.input.ChatInputListener;
 import wiki.creeper.creeperSudoku.ui.input.ChatUI;
 import wiki.creeper.creeperSudoku.ui.input.InputParser;
+import wiki.creeper.creeperSudoku.ui.inventory.InventoryInputListener;
 import wiki.creeper.creeperSudoku.ui.inventory.InventoryUI;
 import wiki.creeper.creeperSudoku.ui.map.MapRendererService;
 import wiki.creeper.creeperSudoku.util.ServiceRegistry;
@@ -71,10 +72,7 @@ public final class CreeperSudoku extends JavaPlugin {
         MapRendererService mapRendererService = new MapRendererService(this, messageService);
         services.register(MapRendererService.class, mapRendererService);
 
-        HudService hudService = new HudService(this, engine);
-        services.register(HudService.class, hudService);
-
-        InventoryUI inventoryUI = new InventoryUI();
+        InventoryUI inventoryUI = new InventoryUI(messageService);
         services.register(InventoryUI.class, inventoryUI);
 
         ChatUI chatUI = new ChatUI(messageService);
@@ -123,11 +121,14 @@ public final class CreeperSudoku extends JavaPlugin {
         GameResultService gameResultService = new GameResultService(eventHub, scoreRepo, playerRepo, leaderboardService, antiCheatService, seasonService);
         services.register(GameResultService.class, gameResultService);
 
+        HudService hudService = new HudService(this, engine, sessionManager);
+        services.register(HudService.class, hudService);
+
         SudokuEventBridge eventBridge = new SudokuEventBridge(eventHub, sessionManager, mapRendererService, hudService, messageService);
         services.register(SudokuEventBridge.class, eventBridge);
 
         registerCommands(sessionManager, mapRendererService, hudService, inventoryUI, chatUI, messageService, dailyPuzzleService, leaderboardService, seasonService, generator, puzzleRepo);
-        registerListeners(sessionManager, inputParser, mapRendererService, hudService, messageService);
+        registerListeners(sessionManager, inputParser, mapRendererService, hudService, messageService, inventoryUI);
 
         Bukkit.getLogger().info("CreeperSudoku loaded configuration profile: " + configService.describe());
     }
@@ -148,9 +149,12 @@ public final class CreeperSudoku extends JavaPlugin {
     }
 
     private void registerListeners(SessionManager sessionManager, InputParser parser,
-                                   MapRendererService mapRendererService, HudService hudService, MessageService messageService) {
+                                   MapRendererService mapRendererService, HudService hudService, MessageService messageService,
+                                   InventoryUI inventoryUI) {
         ChatInputListener chatListener = new ChatInputListener(this, sessionManager, parser, mapRendererService, hudService, messageService);
+        InventoryInputListener inventoryListener = new InventoryInputListener(this, sessionManager, inventoryUI, messageService, mapRendererService, hudService);
         getServer().getPluginManager().registerEvents(chatListener, this);
+        getServer().getPluginManager().registerEvents(inventoryListener, this);
     }
 
     @Override
